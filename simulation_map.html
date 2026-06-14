@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>次世代 歩行者ナビゲーション・シミュレータ</title>
+<style>
+  :root {
+    --primary: #00d2ff; --danger: #ff4757; --success: #2ed573; --dark: #2f3542; --warning: #ffa502;
+    --panel-bg: rgba(30, 39, 46, 0.95);
+  }
+  body { 
+    margin: 0; font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif; 
+    display: flex; height: 100vh; background-color: #0f1115; color: #ecf0f1; overflow: hidden;
+  }
+  #sidebar { 
+    width: 380px; background-color: var(--dark); padding: 20px; box-sizing: border-box; 
+    display: flex; flex-direction: column; gap: 15px; box-shadow: 4px 0 20px rgba(0,0,0,0.8); z-index: 10; 
+    overflow-y: auto;
+  }
+  h1 { font-size: 1.3rem; text-align: center; margin: 0 0 10px 0; padding-bottom: 15px; border-bottom: 2px solid var(--primary); text-shadow: 0 0 10px rgba(0, 210, 255, 0.3);}
+  .description { font-size: 0.85rem; color: #ced6e0; line-height: 1.5; margin-bottom: 5px; }
+  
+  button { 
+    padding: 14px; font-size: 1rem; font-weight: bold; cursor: pointer; border: none; border-radius: 8px; 
+    transition: transform 0.1s, filter 0.2s; color: white; background-color: #57606f; box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+  }
+  button:hover { filter: brightness(1.15); transform: translateY(-2px); }
+  button:active { transform: translateY(0); }
+  .btn-primary { background: linear-gradient(135deg, #1e90ff, #00d2ff); color: #000; }
+  .btn-danger { background: linear-gradient(135deg, #ff4757, #ff6b81); }
+  .btn-race { background: linear-gradient(135deg, #f39c12, #d35400); margin-top: 10px; width: 100%; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 1.1rem; }
+  .btn-explain { background: transparent; border: 1px solid #00d2ff; color: #00d2ff; padding: 8px; font-size: 0.9rem; margin-top: 10px; width: 100%; }
+  .btn-explain:hover { background: rgba(0, 210, 255, 0.1); }
+  
+  #route-info {
+    background: #1e242b; padding: 15px; border-radius: 10px; border: 1px solid #57606f;
+    display: flex; flex-direction: column; gap: 12px; margin-top: auto; box-shadow: inset 0 2px 10px rgba(0,0,0,0.5);
+  }
+  
+  .route-card { background: #2f3542; padding: 12px; border-radius: 8px; border-left: 5px solid transparent; position: relative; overflow: hidden; }
+  .route-card.shortest { border-left-color: #ffffff; }
+  .route-card.optimal { border-left-color: var(--primary); background: rgba(0, 210, 255, 0.1); border: 1px solid rgba(0, 210, 255, 0.3);}
+  .route-card.match { border-left-color: var(--success); background: rgba(46, 213, 115, 0.1); border: 1px solid rgba(46, 213, 115, 0.3); }
+
+  .route-title { font-weight: bold; font-size: 0.95rem; margin-bottom: 8px; display: flex; align-items: center; gap: 5px;}
+  .route-stat { font-size: 0.85rem; color: #dfe4ea; display: flex; justify-content: space-between; margin-bottom: 4px;}
+  .route-stat span { font-weight: bold; font-family: monospace; font-size: 1.05rem; color: white;}
+  .highlight-time { color: var(--primary) !important; font-size: 1.3rem !important; text-shadow: 0 0 8px rgba(0,210,255,0.5);}
+  .match-time { color: var(--success) !important; font-size: 1.3rem !important; text-shadow: 0 0 8px rgba(46,213,115,0.5);}
+  .bad-time { color: var(--danger) !important; font-size: 1.1rem !important;}
+
+  #explanation-panel {
+    display: none; background: #2f3542; padding: 12px; border-radius: 8px; border: 1px dashed #00d2ff;
+    font-size: 0.85rem; color: #ecf0f1; line-height: 1.6; margin-top: 10px;
+  }
+  .xai-tag { display: inline-block; background: #00d2ff; color: #000; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 0.7rem; margin-bottom: 5px;}
+  .formula-highlight { background: rgba(0, 210, 255, 0.15); padding: 3px 6px; border-radius: 4px; border: 1px solid rgba(0, 210, 255, 0.4); font-family: monospace; color: #00d2ff; font-weight: bold; white-space: nowrap; margin: 0 2px;}
+
+  #main { flex-grow: 1; position: relative; background: #0f1115; display: flex; justify-content: center; align-items: center;}
+  canvas { background-color: #1a221f; box-shadow: 0 10px 50px rgba(0,0,0,0.9); cursor: crosshair; border-radius: 12px; border: 1px solid #2f3542;}
+  
+  #hud { 
+    position: absolute; top: 20px; right: 20px; background: var(--panel-bg); 
+    padding: 15px; border-radius: 10px; border: 1px solid #57606f;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 10px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color:#ecf0f1; font-weight:bold;}
+  .color-box { width: 30px; height: 12px; border-radius: 4px; box-shadow: 0 2px 5px rgba(0,0,0,0.5);}
+  
+  #timer-panel {
+    display: none; background: rgba(0, 0, 0, 0.8); padding: 15px; border-radius: 8px; 
+    border: 1px solid var(--primary); text-align: center; margin-bottom: 10px;
+  }
+  #race-time-display { font-size: 2.2rem; font-family: monospace; font-weight: bold; color: #fff; text-shadow: 0 0 10px var(--primary); }
+  .speed-controls { display: flex; gap: 5px; justify-content: center; margin-top: 10px; }
+  .speed-btn { padding: 5px 10px; font-size: 0.8rem; background: #2f3542; border-radius: 4px; border: 1px solid #57606f; cursor: pointer; color: white;}
+  .speed-btn.active { background: var(--primary); color: #000; border-color: #fff; font-weight: bold; }
+
+  .hint { text-align: center; color: #ffa502; font-weight: bold; font-size: 0.9rem; padding: 12px; background: rgba(255, 165, 2, 0.15); border-radius: 8px; border: 1px solid rgba(255, 165, 2, 0.3);}
+  .freeze-hint { text-align: center; color: #00d2ff; font-weight: bold; font-size: 0.9rem; padding: 12px; background: rgba(0, 210, 255, 0.15); border-radius: 8px; border: 1px solid rgba(0, 210, 255, 0.3); display: none;}
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>次世代歩行者ナビ・シミュレータ<br><span style="font-size:0.8rem; font-weight:normal; color:#bdc3c7;">〜人流と「逆流の抵抗」を考慮〜</span></h1>
+  <div class="description">
+    白の粒は<b>「実際に歩いている人」</b>です。<br>
+    人が密集する道は赤くなり、<b>「向かってくる人（逆流）」</b>が多い道ほど避けるために歩行スピードが遅くなります。<br>
+    ※道路上の黄色の矢印は人流の向きです。
+  </div>
+  
+  <button class="btn-primary" onclick="generateMap()">🎲 街と歩行者をランダム再配置</button>
+  <button class="btn-danger" onclick="resetSelection()">🧹 経路リセット</button>
+  
+  <div class="hint" id="status-hint">👆 マップの交差点（白い丸）をクリックして<br>【現在地】を設定してください</div>
+  <div class="freeze-hint" id="freeze-hint">⏸️ ルート計算完了（時間停止中）<br><span style="font-size:0.75rem; font-weight:normal; color:#ecf0f1;">システム破綻を防ぐため、現在の交通量で街の時間を止めています。</span></div>
+
+  <div id="route-info">
+    <div style="font-size:0.9rem; font-weight:bold; color:#ffa502; margin-bottom:5px;">📊 ルート解析結果</div>
+    <div id="result-container">
+      <div style="color:#7f8c8d; text-align:center; padding: 20px 0;">現在地と目的地を設定してください</div>
+    </div>
+  </div>
+</div>
+
+<div id="main">
+  <div id="hud">
+    <div id="timer-panel">
+      <div style="font-size:0.8rem; color:#bdc3c7; margin-bottom:5px;">シミュレーション経過時間</div>
+      <div id="race-time-display">00:00</div>
+      <div class="speed-controls">
+        <button class="speed-btn active" id="btn-speed-1" onclick="setRaceSpeed(1)">1x</button>
+        <button class="speed-btn" id="btn-speed-2" onclick="setRaceSpeed(2)">2x</button>
+        <button class="speed-btn" id="btn-speed-5" onclick="setRaceSpeed(5)">⏩ 5x</button>
+      </div>
+    </div>
+    
+    <div style="font-size:0.85rem; font-weight:bold; margin-bottom:5px; border-bottom:2px solid #57606f; padding-bottom:5px; color:#ffffff;">道路の混雑度</div>
+    <div class="legend-item"><div class="color-box" style="background:#2ed573;"></div> 空いている</div>
+    <div class="legend-item"><div class="color-box" style="background:#ffa502;"></div> やや混雑</div>
+    <div class="legend-item"><div class="color-box" style="background:#ff4757;"></div> 大渋滞</div>
+  </div>
+  <canvas id="mapCanvas" width="850" height="650"></canvas>
+</div>
+
+<script>
+  const canvas = document.getElementById('mapCanvas');
+  const ctx = canvas.getContext('2d');
+  const hintText = document.getElementById('status-hint');
+  const freezeHint = document.getElementById('freeze-hint');
+  const resultContainer = document.getElementById('result-container');
+  const timerPanel = document.getElementById('timer-panel');
+  const timeDisplay = document.getElementById('race-time-display');
+  
+  let nodes = []; let edges = []; let pedestrians = []; let runners = []; 
+  let buildings = []; let trees = []; 
+  
+  let eventNode = null; let stationNode = null; let schoolNode = null; let parkNode = null;
+  let startNode = null; let goalNode = null; let hoverNode = null;
+  
+  let shortestPathEdges = []; let optimalPathEdges = []; let isPathSame = false;
+  let targetOptimalTime = 0; let targetShortestTime = 0;
+  
+  let isRouting = false; let isRacing = false;
+  let raceTime = 0; 
+  let raceSpeedMultiplier = 1;
+  let lastTime = performance.now();
+  
+  const COLS = 8; const ROWS = 6; const SPACING = 95;
+  const BASE_WALK_SPEED = 20; const NUM_PEDESTRIANS = 450; 
+  
+  class SimplePQ {
+    constructor() { this.items = {}; }
+    enqueue(val, priority) { this.items[val] = priority; }
+    dequeue() {
+      let minKey = null; let minVal = Infinity;
+      for(let key in this.items) { if(this.items[key] < minVal) { minVal = this.items[key]; minKey = key; } }
+      delete this.items[minKey]; return parseInt(minKey);
+    }
+    changePriority(val, p) { this.items[val] = p; }
+    isEmpty() { return Object.keys(this.items).length === 0; }
+  }
+
+  function isConnected(tempNodes, tempEdges) {
+    if(tempNodes.length === 0) return true;
+    let visited = new Set(); let q = [tempNodes[0].id]; visited.add(tempNodes[0].id);
+    while(q.length > 0) {
+      let curr = q.shift();
+      for(let e of tempEdges) {
+        if(e.u === curr && !visited.has(e.v)) { visited.add(e.v); q.push(e.v); }
+        if(e.v === curr && !visited.has(e.u)) { visited.add(e.u); q.push(e.u); }
+      }
+    }
+    return visited.size === tempNodes.length;
+  }
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    let l2 = (x1 - x2) ** 2 + (y1 - y2) ** 2;
+    if (l2 === 0) return Math.hypot(px - x1, py - y1);
+    let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+  }
+
+  function generateMap() {
+    nodes = []; edges = []; pedestrians = []; runners = []; buildings = []; trees = [];
+    startNode = null; goalNode = null; hoverNode = null;
+    isRouting = false; isRacing = false; raceTime = 0;
+    shortestPathEdges = []; optimalPathEdges = []; isPathSame = false;
+    resetUI();
+
+    const offsetX = (canvas.width - (COLS-1)*SPACING) / 2;
+    const offsetY = (canvas.height - (ROWS-1)*SPACING) / 2;
+
+    for(let r=0; r<ROWS; r++) {
+      for(let c=0; c<COLS; c++) {
+        let jx = (Math.random() - 0.5) * 50; let jy = (Math.random() - 0.5) * 50;
+        nodes.push({ id: r*COLS + c, x: offsetX + c*SPACING + jx, y: offsetY + r*SPACING + jy, type: 'normal' });
+      }
+    }
+
+    let shuffledNodes = [...nodes].sort(() => Math.random() - 0.5);
+    eventNode = shuffledNodes.pop(); eventNode.type = 'stadium';
+    stationNode = shuffledNodes.pop(); stationNode.type = 'station';
+    schoolNode = shuffledNodes.pop(); schoolNode.type = 'school';
+    parkNode = shuffledNodes.pop(); parkNode.type = 'park';
+
+    let initialEdges = [];
+    for(let r=0; r<ROWS; r++) {
+      for(let c=0; c<COLS; c++) {
+        let i = r*COLS + c;
+        if (c < COLS - 1) initialEdges.push({ id: `e${i}_${i+1}`, u: i, v: i+1, length: Math.hypot(nodes[i+1].x - nodes[i].x, nodes[i+1].y - nodes[i].y) });
+        if (r < ROWS - 1) initialEdges.push({ id: `e${i}_${i+COLS}`, u: i, v: i+COLS, length: Math.hypot(nodes[i+COLS].x - nodes[i].x, nodes[i+COLS].y - nodes[i].y) });
+      }
+    }
+
+    initialEdges.sort(() => Math.random() - 0.5); 
+    let targetRemove = Math.floor(initialEdges.length * 0.15);
+    let removedCount = 0;
+    for(let i = 0; i < initialEdges.length; i++) {
+      if(removedCount >= targetRemove) break;
+      initialEdges[i].removed = true;
+      let remainingEdges = initialEdges.filter(e => !e.removed);
+      if(!isConnected(nodes, remainingEdges)) initialEdges[i].removed = false; else removedCount++;
+    }
+    
+    edges = initialEdges.filter(e => !e.removed).map(e => ({
+      ...e, count_uv: 0, count_vu: 0, cost_uv: 0, cost_vu: 0, speed_uv: 0, speed_vu: 0, total_count: 0
+    }));
+
+    for(let i=0; i<350; i++) {
+      let bx = Math.random() * canvas.width; let by = Math.random() * canvas.height;
+      let minD = Infinity;
+      edges.forEach(e => { minD = Math.min(minD, distToSegment(bx, by, nodes[e.u].x, nodes[e.u].y, nodes[e.v].x, nodes[e.v].y)); });
+      if(minD > 28) {
+        if(Math.random() < 0.6) buildings.push({x: bx, y: by, w: 20+Math.random()*25, h: 20+Math.random()*25});
+        else trees.push({x: bx, y: by, r: 8+Math.random()*12});
+      }
+    }
+
+    startNode = stationNode; goalNode = eventNode;
+    let mainRouteInfo = findPath(false);
+    let mainRouteEdgeIds = mainRouteInfo.map(info => info.edge.id);
+    startNode = null; goalNode = null;
+
+    for(let i=0; i<NUM_PEDESTRIANS; i++) {
+      let rnd = Math.random();
+      let goalType = rnd < 0.4 ? 'station' : (rnd < 0.8 ? 'stadium' : 'wanderer');
+      
+      let edge;
+      if (goalType !== 'wanderer' && mainRouteEdgeIds.length > 0 && Math.random() < 0.7) {
+        let rId = mainRouteEdgeIds[Math.floor(Math.random() * mainRouteEdgeIds.length)];
+        edge = edges.find(e => e.id === rId);
+      } else {
+        edge = edges[Math.floor(Math.random() * edges.length)];
+      }
+
+      pedestrians.push({
+        edge: edge, dir: Math.random() < 0.5 ? 1 : -1, progress: Math.random(),
+        baseSpeedMulti: 0.7 + Math.random() * 0.6, laneOffset: (Math.random() - 0.5) * 12,
+        goalType: goalType
+      });
+    }
+  }
+
+  function updateTraffic(deltaTime) {
+    edges.forEach(e => { e.count_uv = 0; e.count_vu = 0; });
+    pedestrians.forEach(p => { if (p.dir === 1) p.edge.count_uv++; else p.edge.count_vu++; });
+
+    edges.forEach(e => {
+      e.total_count = e.count_uv + e.count_vu;
+      let resist_uv = e.count_uv * 0.15 + e.count_vu * 1.5; 
+      e.cost_uv = e.length * (1 + resist_uv * 0.2); 
+      e.speed_uv = Math.max(BASE_WALK_SPEED * 0.2, BASE_WALK_SPEED / (1 + resist_uv * 0.12)); 
+
+      let resist_vu = e.count_vu * 0.15 + e.count_uv * 1.5;
+      e.cost_vu = e.length * (1 + resist_vu * 0.2);
+      e.speed_vu = Math.max(BASE_WALK_SPEED * 0.2, BASE_WALK_SPEED / (1 + resist_vu * 0.12));
+    });
+
+    pedestrians.forEach(p => {
+      let baseEdgeSpeed = (p.dir === 1) ? p.edge.speed_uv : p.edge.speed_vu;
+      p.progress += ((baseEdgeSpeed * p.baseSpeedMulti) / p.edge.length) * deltaTime;
+      
+      if (p.progress >= 1.0) {
+        let currentNode = (p.dir === 1) ? nodes[p.edge.v] : nodes[p.edge.u];
+        
+        if (currentNode.id === stationNode.id && p.goalType === 'station') p.goalType = 'stadium';
+        if (currentNode.id === eventNode.id && p.goalType === 'stadium') p.goalType = 'station';
+
+        let targetNode = null;
+        if (p.goalType === 'station') targetNode = stationNode;
+        else if (p.goalType === 'stadium') targetNode = eventNode;
+
+        let nextEdges = edges.filter(e => e.u === currentNode.id || e.v === currentNode.id);
+        let candidates = nextEdges.filter(e => e.id !== p.edge.id);
+        if (candidates.length === 0) candidates = nextEdges;
+
+        let bestEdge = candidates[Math.floor(Math.random() * candidates.length)];
+        
+        if (targetNode) {
+          let minD = Infinity;
+          candidates.forEach(e => {
+            let nextNodeId = (e.u === currentNode.id) ? e.v : e.u;
+            let nx = nodes[nextNodeId].x; let ny = nodes[nextNodeId].y;
+            let d = Math.hypot(nx - targetNode.x, ny - targetNode.y) + (Math.random() * SPACING * 1.2);
+            if (d < minD) { minD = d; bestEdge = e; }
+          });
+        }
+        
+        p.edge = bestEdge; p.dir = (bestEdge.u === currentNode.id) ? 1 : -1; p.progress = 0;
+      }
+    });
+  }
+
+  function findPath(useOptimal) {
+    let dist = {}; let prev = {}; let pq = new SimplePQ();
+    nodes.forEach(n => { dist[n.id] = Infinity; prev[n.id] = null; pq.enqueue(n.id, Infinity); });
+    dist[startNode.id] = 0; pq.changePriority(startNode.id, 0);
+
+    while(!pq.isEmpty()) {
+      let u = pq.dequeue();
+      if(u === goalNode.id) break;
+      edges.filter(e => e.u === u || e.v === u).forEach(e => {
+        let v, weight;
+        if (e.u === u) { v = e.v; weight = useOptimal ? e.cost_uv : e.length; } 
+        else { v = e.u; weight = useOptimal ? e.cost_vu : e.length; }
+
+        if(dist[u] + weight < dist[v]) {
+          dist[v] = dist[u] + weight;
+          prev[v] = { node: u, edge: e, dir: (e.u === u ? 1 : -1) };
+          pq.changePriority(v, dist[v]);
+        }
+      });
+    }
+
+    let pathInfo = []; let curr = goalNode.id;
+    while(prev[curr] !== null) { let pData = prev[curr]; pathInfo.unshift({ edge: pData.edge, dir: pData.dir }); curr = pData.node; }
+    return pathInfo;
+  }
+
+  function getPathNodes(pathInfo) {
+    let pNodes = [startNode]; let currId = startNode.id;
+    for (let info of pathInfo) {
+      let nextId = (info.edge.u === currId) ? info.edge.v : info.edge.u;
+      pNodes.push(nodes.find(n => n.id === nextId)); currId = nextId;
+    }
+    return pNodes;
+  }
+
+  window.startRace = function() {
+    if (!startNode || !goalNode) return;
+    runners = []; raceTime = 0; isRacing = true; timerPanel.style.display = 'block';
+    
+    if (isPathSame) {
+      runners.push({ id: '最適(最短)', pathNodes: getPathNodes(optimalPathEdges), pathInfo: optimalPathEdges, edgeIndex: 0, progress: 0, color: '#00d2ff', finished: false, finalTime: targetOptimalTime });
+    } else {
+      runners.push({ id: '最短', pathNodes: getPathNodes(shortestPathEdges), pathInfo: shortestPathEdges, edgeIndex: 0, progress: 0, color: '#ffffff', finished: false, finalTime: targetShortestTime });
+      runners.push({ id: '最適', pathNodes: getPathNodes(optimalPathEdges), pathInfo: optimalPathEdges, edgeIndex: 0, progress: 0, color: '#00d2ff', finished: false, finalTime: targetOptimalTime });
+    }
+  }
+
+  window.setRaceSpeed = function(speed) {
+    raceSpeedMultiplier = speed;
+    document.querySelectorAll('.speed-btn').forEach(btn => btn.classList.remove('active'));
+    document.getElementById(`btn-speed-${speed}`).classList.add('active');
+  }
+
+  function formatTime(seconds) {
+    let m = Math.floor(seconds / 60); let s = Math.floor(seconds % 60);
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  }
+
+  window.toggleExplanation = function() {
+    const panel = document.getElementById('explanation-panel');
+    panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+  }
+
+  function calculateRouteStats() {
+    shortestPathEdges = findPath(false); optimalPathEdges = findPath(true); runners = []; 
+    isPathSame = true;
+    if (shortestPathEdges.length !== optimalPathEdges.length) isPathSame = false;
+    else { for(let i=0; i<shortestPathEdges.length; i++) { if(shortestPathEdges[i].edge.id !== optimalPathEdges[i].edge.id) isPathSame = false; } }
+
+    let s_dist = 0, o_dist = 0; targetShortestTime = 0; targetOptimalTime = 0;
+    
+    let s_congestion_delay = 0; 
+    
+    shortestPathEdges.forEach(info => { 
+      s_dist += info.edge.length; 
+      let timeCost = (info.dir === 1) ? info.edge.cost_uv : info.edge.cost_vu;
+      targetShortestTime += timeCost; 
+      s_congestion_delay += (timeCost - info.edge.length); 
+    });
+    
+    optimalPathEdges.forEach(info => { 
+      o_dist += info.edge.length; 
+      targetOptimalTime += (info.dir === 1) ? info.edge.cost_uv : info.edge.cost_vu; 
+    });
+
+    renderRouteUI(s_dist, targetShortestTime, o_dist, targetOptimalTime, s_congestion_delay);
+  }
+
+  function renderRouteUI(s_dist, s_time, o_dist, o_time, s_delay) {
+    resultContainer.innerHTML = ''; 
+    let s_min = formatTime(s_time); let o_min = formatTime(o_time);
+
+    if (isPathSame) {
+      resultContainer.innerHTML = `
+        <div class="route-card match">
+          <div class="route-title">🌟 最適ルート (最短と一致)</div>
+          <div class="route-stat">物理的な距離: <span>${Math.round(s_dist)} m</span></div>
+          <div class="route-stat">予想所要時間: <span class="match-time">${s_min}</span></div>
+          <div style="font-size:0.8rem; color:var(--success); margin-top:8px;">💡 現在このルート上に目立った混雑はありません。</div>
+        </div>
+        <button class="btn-race" onclick="startRace()">🏁 シミュレーション開始</button>
+      `;
+    } else {
+      let distDiff = Math.round(o_dist - s_dist);
+      let timeDiff = Math.round(s_time - o_time);
+      let mDiff = Math.floor(timeDiff / 60); let secDiff = timeDiff % 60;
+      let timeText = mDiff > 0 ? `${mDiff}分${secDiff}秒` : `${secDiff}秒`;
+
+      resultContainer.innerHTML = `
+        <div class="route-card shortest">
+          <div class="route-title">📏 最短距離ルート (白色点線)</div>
+          <div class="route-stat">物理的な距離: <span>${Math.round(s_dist)} m</span></div>
+          <div class="route-stat">予想所要時間: <span class="bad-time">${s_min}</span></div>
+        </div>
+        
+        <div class="route-card optimal" style="margin-top:10px;">
+          <div class="route-title">✨ 最適ルート (青色実線)</div>
+          <div class="route-stat">物理的な距離: <span>${Math.round(o_dist)} m</span></div>
+          <div class="route-stat">予想所要時間: <span class="highlight-time">${o_min}</span></div>
+        </div>
+        
+        <button class="btn-explain" onclick="toggleExplanation()">💡 なぜこのルート？（AIの思考プロセス）</button>
+        
+        <div id="explanation-panel">
+          <div class="xai-tag">アルゴリズム解析結果</div><br>
+          最短ルートは物理的な距離が <b>${distDiff}m 短い</b>ですが、現在の交通量（特に逆流）による抵抗を計算すると、約 <b>${Math.round(s_delay)}秒 のタイムロス</b> が発生すると予測されました。<br><br>
+          システムは <span class="formula-highlight">Cost = 距離 × (1 ＋ 逆流人数 × 0.2)</span> の演算により、遠回りをしてでも混雑を避ける「最適ルート」の方が、最終的に <b>${timeText}早く到着する</b> と判断しました。
+        </div>
+
+        <button class="btn-race" onclick="startRace()">🏁 ２つのルートを同時に走らせて比較</button>
+      `;
+    }
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    if(startNode && goalNode) { hoverNode = null; return; } 
+    const rect = canvas.getBoundingClientRect(); const x = e.clientX - rect.left; const y = e.clientY - rect.top;
+    let minDist = 40; let foundNode = null;
+    nodes.forEach(n => { let d = Math.hypot(n.x - x, n.y - y); if(d < minDist) { minDist = d; foundNode = n; } });
+    hoverNode = foundNode;
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (hoverNode) {
+      if(!startNode) { startNode = hoverNode; hoverNode = null; hintText.innerHTML = "🎯 次に、マップ上で【目的地】をクリックしてください"; } 
+      else if(!goalNode && hoverNode !== startNode) { goalNode = hoverNode; hoverNode = null; hintText.style.display = 'none'; freezeHint.style.display = 'block'; isRouting = true; calculateRouteStats(); }
+    }
+  });
+
+  function resetSelection() { startNode = null; goalNode = null; hoverNode = null; shortestPathEdges = []; optimalPathEdges = []; runners = []; isPathSame = false; isRouting = false; isRacing = false; timerPanel.style.display = 'none'; setRaceSpeed(1); resetUI(); }
+  function resetUI() { hintText.style.display = 'block'; freezeHint.style.display = 'none'; hintText.innerHTML = "👆 マップの交差点（白い丸）をクリックして<br>【現在地】を設定してください"; resultContainer.innerHTML = `<div style="color:#7f8c8d; text-align:center; padding: 20px 0;">現在地と目的地を設定してください</div>`; }
+
+  function drawArrow(ctx, fromX, fromY, toX, toY) {
+    const headlen = 12; 
+    const angle = Math.atan2(toY - fromY, toX - fromX);
+    ctx.moveTo(fromX, fromY); ctx.lineTo(toX, toY); 
+    ctx.lineTo(toX - headlen * Math.cos(angle - Math.PI / 6), toY - headlen * Math.sin(angle - Math.PI / 6));
+    ctx.moveTo(toX, toY); 
+    ctx.lineTo(toX - headlen * Math.cos(angle + Math.PI / 6), toY - headlen * Math.sin(angle + Math.PI / 6));
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let currentTime = performance.now(); let deltaTime = (currentTime - lastTime) / 1000; lastTime = currentTime;
+    if (!isRouting) updateTraffic(deltaTime);
+
+    trees.forEach(t => { ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI*2); ctx.fillStyle = '#2d5a3f'; ctx.fill(); });
+    buildings.forEach(b => { ctx.fillStyle = '#2c3e50'; ctx.fillRect(b.x - b.w/2, b.y - b.h/2, b.w, b.h); ctx.strokeStyle = '#34495e'; ctx.lineWidth = 2; ctx.strokeRect(b.x - b.w/2, b.y - b.h/2, b.w, b.h); });
+
+    edges.forEach(e => {
+      ctx.lineWidth = 16; ctx.strokeStyle = '#4b5550';
+      ctx.beginPath(); ctx.moveTo(nodes[e.u].x, nodes[e.u].y); ctx.lineTo(nodes[e.v].x, nodes[e.v].y); ctx.lineCap = 'round'; ctx.stroke();
+
+      ctx.lineWidth = 10;
+      if (e.total_count < 3) ctx.strokeStyle = 'rgba(46, 213, 115, 0.4)'; 
+      else if (e.total_count < 8) ctx.strokeStyle = 'rgba(255, 165, 2, 0.5)'; 
+      else ctx.strokeStyle = 'rgba(255, 71, 87, 0.6)'; 
+      ctx.beginPath(); ctx.moveTo(nodes[e.u].x, nodes[e.u].y); ctx.lineTo(nodes[e.v].x, nodes[e.v].y); ctx.stroke();
+
+      let diff = e.count_uv - e.count_vu;
+      if (diff !== 0) { 
+        ctx.beginPath(); 
+        ctx.strokeStyle = '#f1c40f'; 
+        ctx.lineWidth = 3; 
+        ctx.lineJoin = 'round';
+        let midX = (nodes[e.u].x + nodes[e.v].x)/2; let midY = (nodes[e.u].y + nodes[e.v].y)/2;
+        let targetX, targetY, startX, startY;
+        
+        if (diff > 0) { targetX = nodes[e.v].x; targetY = nodes[e.v].y; } else { targetX = nodes[e.u].x; targetY = nodes[e.u].y; }
+        let angle = Math.atan2(targetY - midY, targetX - midX);
+        
+        startX = midX - Math.cos(angle)*8; startY = midY - Math.sin(angle)*8;
+        targetX = midX + Math.cos(angle)*8; targetY = midY + Math.sin(angle)*8;
+        
+        drawArrow(ctx, startX, startY, targetX, targetY);
+        ctx.stroke();
+      }
+    });
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    pedestrians.forEach(p => {
+      let prog = p.dir === 1 ? p.progress : 1 - p.progress; // ★ここを修正しました！
+      let x = nodes[p.edge.u].x + (nodes[p.edge.v].x - nodes[p.edge.u].x) * prog;
+      let y = nodes[p.edge.u].y + (nodes[p.edge.v].y - nodes[p.edge.u].y) * prog;
+      let angle = Math.atan2(nodes[p.edge.v].y - nodes[p.edge.u].y, nodes[p.edge.v].x - nodes[p.edge.u].x);
+      let offset = ((p.dir === 1) ? 4 : -4) + p.laneOffset; 
+      ctx.beginPath(); ctx.arc(x + Math.cos(angle + Math.PI/2) * offset, y + Math.sin(angle + Math.PI/2) * offset, 2.5, 0, Math.PI*2); ctx.fill();
+    });
+
+    if (startNode && goalNode) {
+      if (isPathSame) {
+        ctx.lineWidth = 8; ctx.strokeStyle = '#00d2ff'; ctx.shadowColor = '#00d2ff'; ctx.shadowBlur = 15;
+        optimalPathEdges.forEach(info => { ctx.beginPath(); ctx.moveTo(nodes[info.edge.u].x, nodes[info.edge.u].y); ctx.lineTo(nodes[info.edge.v].x, nodes[info.edge.v].y); ctx.stroke(); }); ctx.shadowBlur = 0;
+      } else {
+        ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)'; 
+        shortestPathEdges.forEach(info => { ctx.beginPath(); ctx.moveTo(nodes[info.edge.u].x, nodes[info.edge.u].y); ctx.lineTo(nodes[info.edge.v].x, nodes[info.edge.v].y); ctx.stroke(); });
+        ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.setLineDash([10, 10]);
+        shortestPathEdges.forEach(info => { ctx.beginPath(); ctx.moveTo(nodes[info.edge.u].x, nodes[info.edge.u].y); ctx.lineTo(nodes[info.edge.v].x, nodes[info.edge.v].y); ctx.stroke(); }); ctx.setLineDash([]); 
+
+        ctx.lineWidth = 6; ctx.strokeStyle = '#00d2ff'; ctx.shadowColor = '#00d2ff'; ctx.shadowBlur = 12;
+        optimalPathEdges.forEach(info => {
+          let e = info.edge; let isShared = shortestPathEdges.some(se => se.edge.id === e.id); ctx.beginPath(); 
+          if(isShared) { let nx = -(nodes[e.v].y - nodes[e.u].y)/e.length*5; let ny = (nodes[e.v].x - nodes[e.u].x)/e.length*5; ctx.moveTo(nodes[e.u].x+nx, nodes[e.u].y+ny); ctx.lineTo(nodes[e.v].x+nx, nodes[e.v].y+ny); } 
+          else { ctx.moveTo(nodes[e.u].x, nodes[e.u].y); ctx.lineTo(nodes[e.v].x, nodes[e.v].y); } ctx.stroke();
+        }); ctx.shadowBlur = 0;
+      }
+    }
+
+    nodes.forEach(n => {
+      if (n.type === 'normal') {
+        ctx.beginPath(); ctx.arc(n.x, n.y, 8, 0, Math.PI*2); ctx.fillStyle = '#7f8c8d'; ctx.fill(); ctx.strokeStyle = '#bdc3c7'; ctx.lineWidth = 2; ctx.stroke();
+      } else {
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (n.type === 'stadium') {
+          ctx.beginPath(); ctx.arc(n.x, n.y, 35, 0, Math.PI*2); ctx.fillStyle = 'rgba(255, 71, 87, 0.3)'; ctx.fill(); ctx.strokeStyle = 'rgba(255, 71, 87, 0.8)'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.font = '26px Arial'; ctx.fillText('🏟️', n.x, n.y - 8); ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#ff6b81'; ctx.fillText('ライブ会場', n.x, n.y + 16);
+        } else if (n.type === 'station') {
+          ctx.beginPath(); ctx.arc(n.x, n.y, 30, 0, Math.PI*2); ctx.fillStyle = 'rgba(46, 213, 115, 0.3)'; ctx.fill(); ctx.strokeStyle = 'rgba(46, 213, 115, 0.8)'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.font = '22px Arial'; ctx.fillText('🚉', n.x, n.y - 6); ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#2ed573'; ctx.fillText('駅', n.x, n.y + 14);
+        } else if (n.type === 'school') {
+          ctx.beginPath(); ctx.arc(n.x, n.y, 22, 0, Math.PI*2); ctx.fillStyle = 'rgba(241, 196, 15, 0.2)'; ctx.fill(); ctx.font = '18px Arial'; ctx.fillText('🏫', n.x, n.y - 4); ctx.font = '10px sans-serif'; ctx.fillStyle = '#f1c40f'; ctx.fillText('学校', n.x, n.y + 12);
+        } else if (n.type === 'park') {
+          ctx.beginPath(); ctx.arc(n.x, n.y, 22, 0, Math.PI*2); ctx.fillStyle = 'rgba(46, 204, 113, 0.2)'; ctx.fill(); ctx.font = '18px Arial'; ctx.fillText('⛲', n.x, n.y - 4); ctx.font = '10px sans-serif'; ctx.fillStyle = '#2ecc71'; ctx.fillText('公園', n.x, n.y + 12);
+        }
+      }
+    });
+
+    let pulseScale = 1 + Math.sin(currentTime * 0.005) * 0.3; let pulseAlpha = 0.8 - Math.sin(currentTime * 0.005) * 0.4;
+    if(startNode) {
+      ctx.beginPath(); ctx.arc(startNode.x, startNode.y, 15 * pulseScale, 0, Math.PI*2); ctx.fillStyle = `rgba(255, 165, 2, ${pulseAlpha})`; ctx.fill();
+      ctx.beginPath(); ctx.arc(startNode.x, startNode.y, 12, 0, Math.PI*2); ctx.fillStyle = '#ffa502'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.font = 'bold 18px sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('📍現在地', startNode.x, startNode.y - 20);
+    }
+    if(goalNode) {
+      ctx.beginPath(); ctx.arc(goalNode.x, goalNode.y, 15 * pulseScale, 0, Math.PI*2); ctx.fillStyle = `rgba(255, 71, 87, ${pulseAlpha})`; ctx.fill();
+      ctx.beginPath(); ctx.arc(goalNode.x, goalNode.y, 12, 0, Math.PI*2); ctx.fillStyle = '#ff4757'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.font = 'bold 18px sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('🚩目的地', goalNode.x, goalNode.y - 20);
+    }
+    if(hoverNode && !goalNode) { ctx.beginPath(); ctx.arc(hoverNode.x, hoverNode.y, 16, 0, Math.PI*2); ctx.fillStyle = 'rgba(0, 210, 255, 0.4)'; ctx.fill(); }
+
+    if (isRacing) {
+      let allFinished = true;
+      let BASE_SIM_SPEED = 40; 
+      let simSecondsPassed = deltaTime * BASE_SIM_SPEED * raceSpeedMultiplier; 
+      
+      runners.forEach((r) => {
+        if (r.finished) return;
+        allFinished = false;
+        
+        let currentInfo = r.pathInfo[r.edgeIndex];
+        let e = currentInfo.edge;
+        let expectedSeconds = (currentInfo.dir === 1) ? e.cost_uv : e.cost_vu; 
+        
+        r.progress += simSecondsPassed / expectedSeconds; 
+
+        if (r.progress >= 1) {
+          r.progress = 0; r.edgeIndex++;
+          if (r.edgeIndex >= r.pathInfo.length) r.finished = true;
+        }
+
+        if(!r.finished) {
+          let n1 = r.pathNodes[r.edgeIndex]; let n2 = r.pathNodes[r.edgeIndex + 1];
+          let x = n1.x + (n2.x - n1.x) * r.progress; let y = n1.y + (n2.y - n1.y) * r.progress;
+          
+          ctx.shadowColor = r.color; ctx.shadowBlur = 10;
+          ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI*2); ctx.fill();
+          ctx.shadowBlur = 0;
+          
+          ctx.font = '18px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏃', x, y);
+          ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = r.color; ctx.fillText(r.id, x, y - 22);
+        }
+      });
+
+      if (!allFinished) {
+        raceTime += simSecondsPassed; 
+        timeDisplay.innerText = formatTime(raceTime);
+      } else {
+        timeDisplay.innerText = formatTime(Math.max(targetShortestTime, targetOptimalTime));
+        ctx.font = 'bold 30px Arial'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('🏆 ゴール！', goalNode.x, goalNode.y - 45);
+      }
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  generateMap(); draw(); resetUI();
+</script>
+
+</body>
+</html>
